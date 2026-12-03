@@ -4,13 +4,28 @@ from .models import Holding, PortfolioTotals, PositionResult
 
 
 def calculate_position(holding: Holding, current_price: float) -> PositionResult:
-    cost_basis = holding.quantity * holding.purchase_price
-    market_value = holding.quantity * current_price
+    return calculate_aggregate_position([holding], current_price)
+
+
+def calculate_aggregate_position(
+    holdings: Iterable[Holding], current_price: float
+) -> PositionResult:
+    holding_list = list(holdings)
+    if not holding_list:
+        raise ValueError("At least one purchase transaction is required.")
+    ticker = holding_list[0].asset.ticker
+    if any(holding.asset.ticker != ticker for holding in holding_list):
+        raise ValueError("Purchase transactions must belong to one ticker.")
+    quantity = sum(holding.quantity for holding in holding_list)
+    cost_basis = sum(
+        holding.quantity * holding.purchase_price for holding in holding_list
+    )
+    market_value = quantity * current_price
     profit_loss = market_value - cost_basis
     percent_return = (profit_loss / cost_basis * 100) if cost_basis else 0.0
     return PositionResult(
-        holding.asset.ticker,
-        holding.quantity,
+        ticker,
+        quantity,
         current_price,
         market_value,
         cost_basis,
@@ -31,9 +46,12 @@ def calculate_totals(positions: Iterable[PositionResult]) -> PortfolioTotals:
 def calculate_portfolio(
     holdings: Iterable[Holding], prices: Mapping[str, float]
 ) -> tuple[list[PositionResult], PortfolioTotals]:
+    holdings_by_ticker: dict[str, list[Holding]] = {}
+    for holding in holdings:
+        holdings_by_ticker.setdefault(holding.asset.ticker, []).append(holding)
     positions = [
-        calculate_position(holding, prices[holding.asset.ticker])
-        for holding in holdings
+        calculate_aggregate_position(ticker_holdings, prices[ticker])
+        for ticker, ticker_holdings in holdings_by_ticker.items()
     ]
     return positions, calculate_totals(positions)
 

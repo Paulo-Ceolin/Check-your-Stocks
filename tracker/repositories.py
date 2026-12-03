@@ -32,11 +32,6 @@ class HoldingRepository:
             """
             INSERT INTO holdings (portfolio_id, asset_id, quantity, purchase_price, purchase_date)
             VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (portfolio_id, asset_id) DO UPDATE SET
-                quantity = excluded.quantity,
-                purchase_price = excluded.purchase_price,
-                purchase_date = excluded.purchase_date,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
             """,
             (
                 holding.portfolio_id,
@@ -53,7 +48,7 @@ class HoldingRepository:
             """
             SELECT h.*, a.ticker, a.name, a.asset_type, a.provider_id
             FROM holdings h JOIN assets a ON a.id = h.asset_id
-            WHERE h.portfolio_id = ? ORDER BY a.ticker
+            WHERE h.portfolio_id = ? ORDER BY a.ticker, h.created_at, h.id
             """,
             (portfolio_id,),
         ).fetchall()
