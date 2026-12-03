@@ -39,7 +39,7 @@ def run() -> None:
     manager = PortfolioManager(assets, holdings)
     print("Crypto & Stock Portfolio Tracker")
     while True:
-        print("\n1) View portfolio  2) Add/update holding  3) Remove holding")
+        print("\n1) View portfolio  2) Add purchase  3) Remove holding")
         print("4) Refresh prices  5) Save snapshot  6) Export history  0) Exit")
         choice = input("Choose an option: ").strip()
         try:
@@ -50,10 +50,14 @@ def run() -> None:
                 if not current:
                     print("No holdings yet.")
                     continue
-                fetched = {h.asset.ticker: get_price(h.asset.ticker, h.asset.asset_type).value for h in current}
+                assets = {holding.asset.ticker: holding.asset for holding in current}
+                fetched = {
+                    ticker: get_price(ticker, asset.asset_type).value
+                    for ticker, asset in assets.items()
+                }
                 _display(current, fetched)
             elif choice == "2":
-                manager.add_or_update(
+                manager.add_purchase(
                     input("Ticker: "),
                     input("Type (stock/etf/crypto): ").strip().lower(),
                     input("Quantity: "),
@@ -69,10 +73,11 @@ def run() -> None:
                     print("No holdings yet.")
                     continue
                 fetched = {}
-                for holding in current:
-                    price = get_price(holding.asset.ticker, holding.asset.asset_type)
-                    fetched[holding.asset.ticker] = price.value
-                    prices.save(holding.asset.id, price)
+                assets = {holding.asset.ticker: holding.asset for holding in current}
+                for ticker, asset in assets.items():
+                    price = get_price(ticker, asset.asset_type)
+                    fetched[ticker] = price.value
+                    prices.save(asset.id, price)
                 position_list, totals = _display(current, fetched)
                 asset_ids = {h.asset.ticker: h.asset.id for h in current}
                 snapshots.save(1, totals, position_list, asset_ids, "refresh" if choice == "4" else "manual")

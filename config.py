@@ -14,4 +14,5 @@ DEFAULT_SETTINGS = {
     "theme": "dark",
     "default_chart": "value",
     "always_on_top": False,
+    "widget_mode": False,
 }

@@ -44,6 +44,10 @@ class PositionResult:
     profit_loss: float
     percent_return: float
 
+    @property
+    def average_purchase_price(self) -> float:
+        return self.cost_basis / self.quantity if self.quantity else 0.0
+
 
 @dataclass(frozen=True)
 class PortfolioTotals:

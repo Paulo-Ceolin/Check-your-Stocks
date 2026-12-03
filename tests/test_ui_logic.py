@@ -14,7 +14,7 @@ from ui.charts import (
     sort_positions,
     value_series,
 )
-from ui.app import allocation_legend_columns, create_worker_repositories
+from ui.app import allocation_colors, allocation_legend_columns, create_worker_repositories
 from ui.settings import MIN_REFRESH_INTERVAL_SECONDS, load_settings, save_settings
 
 
@@ -26,6 +26,19 @@ class UiLogicTests(unittest.TestCase):
         ]
         allocations = allocation_percentages(positions)
         self.assertAlmostEqual(sum(value for _, value in allocations), 100)
+
+    def test_allocation_uses_current_market_value(self):
+        positions = [
+            PositionResult("VOO", 0.229, 710, 162.59, 157.575, 5.015, 3.183),
+            PositionResult("AAPL", 1, 100, 100, 80, 20, 25),
+        ]
+        allocations = dict(allocation_percentages(positions))
+        self.assertAlmostEqual(allocations["VOO"], 162.59 / 262.59 * 100)
+
+    def test_allocation_colors_are_unique_for_every_holding(self):
+        colors = allocation_colors(30)
+        self.assertEqual(len(colors), 30)
+        self.assertEqual(len(set(colors)), 30)
 
     def test_chart_series_use_snapshot_values(self):
         rows = [
@@ -78,8 +91,11 @@ class UiLogicTests(unittest.TestCase):
             settings = load_settings(path)
             self.assertEqual(settings["refresh_interval_seconds"], MIN_REFRESH_INTERVAL_SECONDS)
             self.assertEqual(settings["theme"], "dark")
+            self.assertFalse(settings["widget_mode"])
             save_settings({"widget_mode": True}, path)
-            self.assertNotIn("widget_mode", load_settings(path))
+            self.assertTrue(load_settings(path)["widget_mode"])
+            save_settings({"widget_mode": "yes"}, path)
+            self.assertFalse(load_settings(path)["widget_mode"])
 
     def test_allocation_legend_columns(self):
         self.assertEqual(allocation_legend_columns(5), 1)

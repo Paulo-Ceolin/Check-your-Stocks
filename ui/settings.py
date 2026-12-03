@@ -28,6 +28,8 @@ def validate_settings(values: dict) -> dict:
         result["default_chart"] = values["default_chart"]
     if isinstance(values.get("always_on_top"), bool):
         result["always_on_top"] = values["always_on_top"]
+    if isinstance(values.get("widget_mode"), bool):
+        result["widget_mode"] = values["widget_mode"]
     return result
 
 

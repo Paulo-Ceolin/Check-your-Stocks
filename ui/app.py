@@ -2,6 +2,7 @@ import queue
 import sqlite3
 import threading
 import traceback
+from colorsys import hsv_to_rgb
 from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
@@ -44,6 +45,34 @@ ACCENT = "#4ea1ff"
 POSITIVE = "#42d392"
 NEGATIVE = "#f87171"
 WARNING = "#fbbf24"
+
+ALLOCATION_COLORS = (
+    "#4EA1FF", "#F97316", "#22C55E", "#E879F9", "#FACC15", "#06B6D4",
+    "#EF4444", "#A78BFA", "#84CC16", "#FB7185", "#2DD4BF", "#F59E0B",
+    "#818CF8", "#D946EF", "#10B981", "#F43F5E", "#38BDF8", "#C084FC",
+    "#A3E635", "#FB923C", "#14B8A6", "#EAB308", "#6366F1", "#EC4899",
+)
+
+
+def allocation_colors(count: int) -> list[str]:
+    """Return one stable, unique color for each displayed allocation."""
+    if count <= len(ALLOCATION_COLORS):
+        return list(ALLOCATION_COLORS[:count])
+    colors = list(ALLOCATION_COLORS)
+    generated_index = 0
+    while len(colors) < count:
+        red, green, blue = hsv_to_rgb(
+            (0.11 + generated_index * 0.61803398875) % 1,
+            0.68 + 0.12 * (generated_index % 2),
+            0.9 + 0.08 * ((generated_index // 2) % 2),
+        )
+        generated_index += 1
+        candidate = "#{:02X}{:02X}{:02X}".format(
+            round(red * 255), round(green * 255), round(blue * 255)
+        )
+        if candidate not in colors:
+            colors.append(candidate)
+    return colors
 
 
 def create_worker_repositories(database_path: Path):
@@ -88,7 +117,10 @@ class PortfolioWidget(ctk.CTk):
     def _build_ui(self) -> None:
         for child in self.winfo_children():
             child.destroy()
-        self._build_dashboard_ui()
+        if self.settings["widget_mode"]:
+            self._build_widget_ui()
+        else:
+            self._build_dashboard_ui()
 
     def _build_dashboard_ui(self) -> None:
         self.grid_columnconfigure(0, weight=1)
@@ -105,6 +137,7 @@ class PortfolioWidget(ctk.CTk):
         self.refresh_button.grid(row=0, column=1, rowspan=2, padx=(8, 0))
 
         self.summary = ctk.CTkFrame(self, fg_color="transparent")
+        self.compact_chart = False
         self.summary.grid(row=1, column=0, padx=28, pady=8, sticky="ew")
         for column in range(3):
             self.summary.grid_columnconfigure(column, weight=1)
@@ -135,6 +168,70 @@ class PortfolioWidget(ctk.CTk):
         self.chart_frame = chart_frame
         self._build_common_lower_ui(28, 5)
 
+    def _build_widget_ui(self) -> None:
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(3, weight=1)
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.grid(row=0, column=0, padx=14, pady=(8, 2), sticky="ew")
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            header,
+            text="Portfolio Tracker",
+            text_color=TEXT,
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+        self.updated_label = ctk.CTkLabel(
+            header, text="Not updated", text_color=MUTED, font=ctk.CTkFont(size=11)
+        )
+        self.updated_label.grid(row=1, column=0, sticky="w")
+        self.refresh_button = ctk.CTkButton(
+            header,
+            text="Refresh",
+            width=82,
+            fg_color=ACCENT,
+            hover_color="#3182ce",
+            command=self.refresh,
+        )
+        self.refresh_button.grid(row=0, column=1, rowspan=2, padx=(6, 0))
+
+        self.summary = ctk.CTkFrame(self, fg_color="transparent")
+        self.compact_chart = True
+        self.summary.grid(row=1, column=0, padx=14, pady=2, sticky="ew")
+        self.summary.grid_columnconfigure(0, weight=1)
+        self.total_label = self._summary_card(self.summary, 0, "TOTAL VALUE", "$0.00", 18)
+        self.cost_label = self._summary_card(self.summary, 0, "COST", "$0.00", 14)
+        self.gain_label = self._summary_card(self.summary, 0, "GAIN / LOSS", "$0.00", 14)
+        for row_number, card in enumerate(self.summary.winfo_children()):
+            card.grid_configure(row=row_number, column=0, padx=0, pady=2, sticky="ew")
+
+        chart_frame = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=12)
+        chart_frame.grid(row=2, column=0, padx=14, pady=2, sticky="ew")
+        chart_frame.grid_columnconfigure(0, weight=1)
+        controls = ctk.CTkFrame(chart_frame, fg_color="transparent")
+        controls.grid(row=0, column=0, padx=8, pady=5, sticky="ew")
+        ctk.CTkButton(
+            controls,
+            text="Value",
+            width=70,
+            height=28,
+            fg_color=ACCENT,
+            command=lambda: self._set_chart("value"),
+        ).pack(side="left")
+        ctk.CTkButton(
+            controls,
+            text="Allocation",
+            width=90,
+            height=28,
+            fg_color=ACCENT,
+            command=lambda: self._set_chart("allocation"),
+        ).pack(side="left", padx=5)
+        self.figure = Figure(figsize=(3.1, 1.45), dpi=90, facecolor=SURFACE)
+        self.axis = self.figure.add_subplot(111)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=chart_frame)
+        self.canvas.get_tk_widget().grid(row=1, column=0, padx=6, pady=(0, 6), sticky="ew")
+        self.chart_frame = chart_frame
+        self._build_common_lower_ui(14, 4)
+
     def _build_common_lower_ui(self, padding: int, footer_columns: int) -> None:
         self.list_frame = ctk.CTkScrollableFrame(self, label_text="Holdings")
         self.list_frame.grid(row=3, column=0, padx=padding, pady=4, sticky="nsew")
@@ -143,29 +240,53 @@ class PortfolioWidget(ctk.CTk):
         self.status_label.grid(row=4, column=0, padx=padding, pady=2, sticky="w")
         footer = ctk.CTkFrame(self, fg_color="transparent")
         footer.grid(row=5, column=0, padx=padding, pady=(2, 6), sticky="ew")
-        for column in range(5):
+        for column in range(footer_columns):
             footer.grid_columnconfigure(column, weight=1)
-        buttons = (
-            (0, "Add", self._add_holding),
-            (1, "Remove", self._remove_holding),
-            (2, "Snapshot", self._save_snapshot),
-            (3, "Export", self._export),
-            (4, "Settings", self._open_settings),
-        )
+        if footer_columns == 4:
+            buttons = (
+                (0, "Add", self._add_holding),
+                (1, "Remove", self._remove_holding),
+                (2, "Save", self._save_snapshot),
+                (3, "Settings", self._open_settings),
+            )
+        else:
+            buttons = (
+                (0, "Add", self._add_holding),
+                (1, "Remove", self._remove_holding),
+                (2, "Snapshot", self._save_snapshot),
+                (3, "Export", self._export),
+                (4, "Settings", self._open_settings),
+            )
         for column, text, command in buttons:
             ctk.CTkButton(footer, text=text, height=30, fg_color=ACCENT, hover_color="#3182ce", command=command).grid(row=0, column=column, padx=2, sticky="ew")
 
     def apply_settings(self) -> None:
         self._build_ui()
-        self.geometry("1200x720")
-        self.minsize(1000, 640)
+        if self.settings["widget_mode"]:
+            self.geometry("360x640")
+            self.minsize(360, 640)
+        else:
+            self.geometry("1200x720")
+            self.minsize(1000, 640)
 
     def _summary_card(self, parent, column: int, title: str, value: str, size: int):
         card = ctk.CTkFrame(parent, fg_color=SURFACE, corner_radius=14)
         card.grid(row=0, column=column, padx=5, sticky="ew")
-        ctk.CTkLabel(card, text=title, text_color=MUTED, font=ctk.CTkFont(size=11, weight="bold")).pack(anchor="w", padx=18, pady=(14, 1))
+        compact = getattr(self, "compact_chart", False)
+        ctk.CTkLabel(
+            card,
+            text=title,
+            text_color=MUTED,
+            font=ctk.CTkFont(size=10 if compact else 11, weight="bold"),
+        ).pack(
+            anchor="w",
+            padx=12 if compact else 18,
+            pady=(6 if compact else 14, 1),
+        )
         label = ctk.CTkLabel(card, text=value, text_color=TEXT, font=ctk.CTkFont(size=size, weight="bold"))
-        label.pack(anchor="w", padx=18, pady=(0, 14))
+        label.pack(
+            anchor="w", padx=12 if compact else 18, pady=(0, 6 if compact else 14)
+        )
         return label
 
     def refresh(self) -> None:
@@ -183,13 +304,16 @@ class PortfolioWidget(ctk.CTk):
             holdings = holdings_repository.list()
             prices = {}
             errors = {}
-            for holding in holdings:
+            assets_by_ticker = {
+                holding.asset.ticker: holding.asset for holding in holdings
+            }
+            for ticker, asset in assets_by_ticker.items():
                 try:
-                    price = get_price(holding.asset.ticker, holding.asset.asset_type)
-                    prices[holding.asset.ticker] = price.value
-                    prices_repository.save(holding.asset.id, price)
+                    price = get_price(ticker, asset.asset_type)
+                    prices[ticker] = price.value
+                    prices_repository.save(asset.id, price)
                 except TrackerError as exc:
-                    errors[holding.asset.ticker] = str(exc)
+                    errors[ticker] = str(exc)
             positions, totals = calculate_portfolio(
                 [holding for holding in holdings if holding.asset.ticker in prices], prices
             )
@@ -242,7 +366,10 @@ class PortfolioWidget(ctk.CTk):
         if not self.positions and not self.price_errors:
             ctk.CTkLabel(self.list_frame, text="No holdings yet. Add one to get started.", text_color=MUTED).pack(pady=18)
             return
-        columns = (("Ticker", 0, 100), ("Qty", 1, 150), ("Price", 2, 170), ("Value", 3, 190), ("Gain/Loss", 4, 190))
+        if self.compact_chart:
+            columns = (("Ticker", 0, 82), ("Value", 1, 112), ("Gain/Loss", 2, 128))
+        else:
+            columns = (("Ticker", 0, 100), ("Qty", 1, 150), ("Price", 2, 170), ("Value", 3, 190), ("Gain/Loss", 4, 190))
         header = ctk.CTkFrame(self.list_frame, fg_color="transparent")
         header.pack(fill="x", padx=8, pady=(0, 5))
         sort_keys = {"Ticker": "name", "Value": "value", "Gain/Loss": "gain_loss"}
@@ -255,9 +382,23 @@ class PortfolioWidget(ctk.CTk):
             color = POSITIVE if position.profit_loss >= 0 else NEGATIVE
             row = ctk.CTkFrame(self.list_frame, fg_color=SURFACE, corner_radius=8)
             row.pack(fill="x", padx=4, pady=3)
-            values = (position.ticker, f"{position.quantity:g}", f"${position.price:,.2f}", f"${position.market_value:,.2f}", format_gain_loss(position.profit_loss))
-            for value, (_, column, width) in zip(values, columns):
-                ctk.CTkLabel(row, text=value, text_color=color if column == 4 else TEXT, width=width, anchor="w", font=ctk.CTkFont(weight="bold" if column == 0 else "normal")).grid(row=0, column=column, padx=(10 if column == 0 else 0), pady=9, sticky="w")
+            if self.compact_chart:
+                values = (
+                    position.ticker,
+                    f"${position.market_value:,.2f}",
+                    format_gain_loss(position.profit_loss),
+                )
+            else:
+                values = (
+                    position.ticker,
+                    f"{position.quantity:g}",
+                    f"${position.price:,.2f}",
+                    f"${position.market_value:,.2f}",
+                    format_gain_loss(position.profit_loss),
+                )
+            for index, (value, (_, column, width)) in enumerate(zip(values, columns)):
+                is_gain_loss = index == len(values) - 1
+                ctk.CTkLabel(row, text=value, text_color=color if is_gain_loss else TEXT, width=width, anchor="w", font=ctk.CTkFont(weight="bold" if column == 0 else "normal")).grid(row=0, column=column, padx=(10 if column == 0 else 0), pady=9, sticky="w")
             row.bind("<Button-1>", lambda _event, item=position, target=row: self._toggle_position_details(item, target))
         for ticker, error in self.price_errors.items():
             ctk.CTkLabel(self.list_frame, text=f"{ticker}  price unavailable — {error}", text_color=WARNING, anchor="w").pack(fill="x", padx=12, pady=3)
@@ -274,13 +415,59 @@ class PortfolioWidget(ctk.CTk):
             return
         row._detail_label = ctk.CTkLabel(
             row,
-            text=f"Purchase price ${position.cost_basis / position.quantity:,.2f}   Cost basis ${position.cost_basis:,.2f}   {position.percent_return:+.2f}% return",
+            text=f"Average purchase price ${position.average_purchase_price:,.2f}   Cost basis ${position.cost_basis:,.2f}   {position.percent_return:+.2f}% return",
             text_color=MUTED,
             anchor="w",
         )
         row._detail_label.grid(row=1, column=0, columnspan=len(row.grid_slaves(row=0)), padx=10, pady=(0, 8), sticky="w")
 
     def _render_charts(self) -> None:
+        if self.compact_chart:
+            self.axis.clear()
+            self.axis.set_facecolor(SURFACE)
+            self.axis.tick_params(colors=MUTED, labelsize=9)
+            for spine in self.axis.spines.values():
+                spine.set_visible(False)
+            self.axis.grid(False)
+            if self.chart_mode == "allocation":
+                allocations = allocation_percentages(self.positions)
+                if allocations:
+                    colors = allocation_colors(len(allocations))
+                    wedges, _ = self.axis.pie(
+                        [value for _, value in allocations],
+                        colors=colors,
+                        wedgeprops={"width": 0.38, "edgecolor": SURFACE},
+                    )
+                    self.axis.legend(
+                        wedges,
+                        [f"{ticker} {value:.1f}%" for ticker, value in allocations],
+                        loc="upper center",
+                        bbox_to_anchor=(0.5, -0.02),
+                        ncol=2,
+                        frameon=False,
+                        labelcolor=TEXT,
+                        fontsize=8,
+                    )
+                else:
+                    self.axis.text(0.5, 0.5, "Add holdings to see allocation", color=MUTED, ha="center", va="center")
+            else:
+                history = filter_series_by_period(
+                    reversed(self.snapshots.history()),
+                    self.chart_period,
+                    datetime.now(timezone.utc),
+                )
+                if len(history) < 2:
+                    self.axis.text(0.5, 0.5, "Save a snapshot to start tracking history", color=MUTED, ha="center", va="center", wrap=True)
+                else:
+                    _, values = zip(*value_series(history))
+                    _, costs = zip(*cost_basis_series(history))
+                    self.axis.plot(range(len(values)), values, color=ACCENT, linewidth=2)
+                    self.axis.plot(range(len(costs)), costs, color=MUTED, linestyle="--", linewidth=1)
+                    self.axis.set_xticks([])
+                    self.axis.set_ylabel("USD", color=MUTED, fontsize=9)
+            self.figure.tight_layout()
+            self.canvas.draw_idle()
+            return
         for axis in (self.value_axis, self.allocation_axis):
             axis.clear()
             axis.set_facecolor(SURFACE)
@@ -307,9 +494,10 @@ class PortfolioWidget(ctk.CTk):
             self.value_axis.set_ylabel("USD", color=MUTED, fontsize=9)
         allocations = allocation_percentages(self.positions)
         if allocations:
+            colors = allocation_colors(len(allocations))
             wedges, _ = self.allocation_axis.pie(
                 [value for _, value in allocations],
-                colors=[ACCENT, "#8b5cf6", "#f59e0b", "#14b8a6", "#ec4899"],
+                colors=colors,
                 radius=1.25,
                 wedgeprops={"width": 0.42, "edgecolor": SURFACE},
             )
@@ -353,11 +541,17 @@ class PortfolioWidget(ctk.CTk):
                 )
         else:
             self.allocation_axis.text(0.5, 0.5, "Add holdings to see allocation", color=MUTED, ha="center", va="center")
-        self.figure.tight_layout()
+        self.figure.subplots_adjust(
+            left=0.06, right=0.98, bottom=0.12, top=0.92, wspace=0.2
+        )
         self.canvas.draw_idle()
 
     def _set_period(self, period: str) -> None:
         self.chart_period = period
+        self._render_charts()
+
+    def _set_chart(self, mode: str) -> None:
+        self.chart_mode = mode
         self._render_charts()
 
     def _add_holding(self) -> None:
@@ -370,7 +564,7 @@ class PortfolioWidget(ctk.CTk):
         if not asset_type or not quantity or not purchase_price:
             return
         try:
-            self.manager.add_or_update(ticker, asset_type.lower(), quantity, purchase_price)
+            self.manager.add_purchase(ticker, asset_type.lower(), quantity, purchase_price)
             self.refresh()
         except TrackerError as exc:
             messagebox.showerror("Could not save holding", str(exc))
@@ -413,6 +607,7 @@ class PortfolioWidget(ctk.CTk):
         auto_refresh = tk.BooleanVar(value=self.settings["auto_refresh"])
         save_snapshot = tk.BooleanVar(value=self.settings["save_snapshot_on_refresh"])
         always_on_top = tk.BooleanVar(value=self.settings["always_on_top"])
+        widget_mode = tk.BooleanVar(value=self.settings["widget_mode"])
         theme = tk.StringVar(value=self.settings["theme"])
         default_chart = tk.StringVar(value=self.settings["default_chart"])
         fields = ctk.CTkScrollableFrame(dialog, label_text="Preferences")
@@ -420,6 +615,7 @@ class PortfolioWidget(ctk.CTk):
         ctk.CTkCheckBox(fields, text="Auto-refresh", variable=auto_refresh).pack(anchor="w", padx=10, pady=(12, 8))
         ctk.CTkCheckBox(fields, text="Save snapshot on refresh", variable=save_snapshot).pack(anchor="w", padx=10, pady=8)
         ctk.CTkCheckBox(fields, text="Always on top", variable=always_on_top).pack(anchor="w", padx=10, pady=8)
+        ctk.CTkCheckBox(fields, text="Widget mode (compact)", variable=widget_mode).pack(anchor="w", padx=10, pady=8)
         ctk.CTkLabel(fields, text="Theme").pack(anchor="w", padx=10, pady=(8, 2))
         ctk.CTkOptionMenu(fields, variable=theme, values=["dark", "light"]).pack(fill="x", padx=10)
         ctk.CTkLabel(fields, text="Default chart").pack(anchor="w", padx=10, pady=(8, 2))
@@ -442,6 +638,7 @@ class PortfolioWidget(ctk.CTk):
                         "auto_refresh": auto_refresh.get(),
                         "save_snapshot_on_refresh": save_snapshot.get(),
                         "always_on_top": always_on_top.get(),
+                        "widget_mode": widget_mode.get(),
                         "refresh_interval_seconds": interval_value,
                         "theme": theme.get(),
                         "default_chart": default_chart.get(),
@@ -467,19 +664,6 @@ class PortfolioWidget(ctk.CTk):
         requested_height = max(480, dialog.winfo_reqheight())
         dialog.geometry(f"340x{requested_height}")
         dialog.minsize(320, 480)
-        def report_button_visibility() -> None:
-            dialog.update_idletasks()
-            print(
-                "Settings button:",
-                f"winfo_ismapped={save_button.winfo_ismapped()}",
-                f"winfo_y={save_button.winfo_y()}",
-                f"winfo_height={save_button.winfo_height()}",
-                f"dialog_height={dialog.winfo_height()}",
-                f"winfo_viewable={save_button.winfo_viewable()}",
-            )
-
-        dialog.after(100, report_button_visibility)
-
     def _close(self) -> None:
         save_settings(self.settings)
         self.connection.close()
